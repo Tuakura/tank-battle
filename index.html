@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>坦克大战 - Tank Battle</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #1a1a1a;
+            color: #fff;
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        h1 {
+            color: #4ade80;
+            text-shadow: 0 0 10px #4ade80;
+            margin-bottom: 10px;
+            font-size: 2.5em;
+        }
+
+        .info-panel {
+            display: flex;
+            gap: 30px;
+            margin-bottom: 15px;
+            font-size: 1.2em;
+        }
+
+        .info-panel span {
+            color: #facc15;
+        }
+
+        #gameCanvas {
+            border: 4px solid #4ade80;
+            box-shadow: 0 0 20px rgba(74, 222, 128, 0.3);
+            background: #000;
+        }
+
+        .controls {
+            margin-top: 15px;
+            text-align: center;
+            color: #aaa;
+            line-height: 1.8;
+        }
+
+        .controls strong {
+            color: #4ade80;
+        }
+
+        button {
+            background: #4ade80;
+            color: #000;
+            border: none;
+            padding: 10px 25px;
+            font-size: 1.1em;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 5px;
+            margin: 5px;
+            transition: all 0.3s;
+        }
+
+        button:hover {
+            background: #22c55e;
+            transform: scale(1.05);
+        }
+
+        .game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 40px;
+            border: 3px solid #ef4444;
+            border-radius: 10px;
+            text-align: center;
+            display: none;
+        }
+
+        .game-over h2 {
+            color: #ef4444;
+            font-size: 2.5em;
+            margin-bottom: 20px;
+        }
+
+        .canvas-wrapper {
+            position: relative;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔥 坦克大战 🔥</h1>
+    <div class="info-panel">
+        <div>得分: <span id="score">0</span></div>
+        <div>生命: <span id="lives">3</span></div>
+        <div>关卡: <span id="level">1</span></div>
+        <div>敌人: <span id="enemies">0</span></div>
+    </div>
+    <div class="canvas-wrapper">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <div class="game-over" id="gameOver">
+            <h2>GAME OVER</h2>
+            <p>最终得分: <span id="finalScore">0</span></p>
+            <button onclick="game.restart()">重新开始</button>
+        </div>
+    </div>
+    <div class="controls">
+        <p><strong>操作说明：</strong>WASD 或 方向键 移动 · J 或 空格 射击 · P 暂停</p>
+        <button onclick="game.restart()">重新开始</button>
+        <button onclick="game.togglePause()">暂停/继续</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // 游戏常量
+        const TILE_SIZE = 40;
+        const COLS = 20;
+        const ROWS = 15;
+        const DIRECTIONS = {
+            UP: { x: 0, y: -1, angle: -Math.PI / 2 },
+            DOWN: { x: 0, y: 1, angle: Math.PI / 2 },
+            LEFT: { x: -1, y: 0, angle: Math.PI },
+            RIGHT: { x: 1, y: 0, angle: 0 }
+        };
+
+        // 地图元素：0=空地, 1=砖墙, 2=钢墙, 3=基地
+        const MAPS = [
+            [
+                [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+                [0,0,1,1,0,0,1,1,0,0,0,0,1,1,0,0,1,1,0,0],
+                [0,0,1,1,0,0,1,1,0,0,0,0,1,1,0,0,1,1,0,0],
+                [0,0,1,1,0,0,1,1,0,0,0,0,1,1,0,0,1,1,0,0],
+                [0,0,0,0,0,0,0,0,0,2,2,0,0,0,0,0,0,0,0,0],
+                [0,0,0,0,0,0,0,0,0,2,2,0,0,0,0,0,0,0,0,0],
+                [1,1,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,1,1],
+                [2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,2],
+                [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+                [1,1,1,1,0,0,2,2,2,2,2,2,2,2,0,0,1,1,1,1],
+                [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+                [0,0,1,1,0,0,1,1,1,1,1,1,1,1,0,0,1,1,0,0],
+                [0,0,1,1,0,0,1,1,1,1,1,1,1,1,0,0,1,1,0,0],
+                [0,0,0,0,0,0,0,0,0,3,3,0,0,0,0,0,0,0,0,0],
+                [0,0,0,0,0,0,0,0,0,3,3,0,0,0,0,0,0,0,0,0]
+            ]
+        ];
+
+        // 键盘输入
+        const keys = {};
+        document.addEventListener('keydown', (e) => {
+            keys[e.key.toLowerCase()] = true;
+            if (e.key === ' ') keys.shoot = true;
+            if (e.key.toLowerCase() === 'p') game.togglePause();
+        });
+        document.addEventListener('keyup', (e) => {
+            keys[e.key.toLowerCase()] = false;
+            if (e.key === ' ') keys.shoot = false;
+        });
+
+        class Tank {
+            constructor(x, y, isPlayer = false, color = '#4ade80') {
+                this.x = x;
+                this.y = y;
+                this.width = 36;
+                this.height = 36;
+                this.speed = isPlayer ? 3 : 1.5;
+                this.direction = DIRECTIONS.UP;
+                this.isPlayer = isPlayer;
+                this.color = color;
+                this.cooldown = 0;
+                this.maxCooldown = isPlayer ? 15 : 45;
+                this.alive = true;
+                this.moveCooldown = 0;
+            }
+
+            move(dir) {
+                this.direction = dir;
+                const newX = this.x + dir.x * this.speed;
+                const newY = this.y + dir.y * this.speed;
+
+                if (this.canMoveTo(newX, newY)) {
+                    this.x = newX;
+                    this.y = newY;
+                }
+            }
+
+            canMoveTo(newX, newY) {
+                const rect = { x: newX, y: newY, width: this.width, height: this.height };
+
+                // 边界检测
+                if (newX < 0 || newX + this.width > canvas.width ||
+                    newY < 0 || newY + this.height > canvas.height) {
+                    return false;
+                }
+
+                // 墙体碰撞
+                if (game.map.checkWallCollision(rect)) return false;
+
+                // 与其他坦克碰撞
+                for (let tank of game.tanks) {
+                    if (tank !== this && tank.alive && this.intersects(rect, tank)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            intersects(rect, tank) {
+                return rect.x < tank.x + tank.width &&
+                       rect.x + rect.width > tank.x &&
+                       rect.y < tank.y + tank.height &&
+                       rect.y + rect.height > tank.y;
+            }
+
+            shoot() {
+                if (this.cooldown > 0) return;
+                this.cooldown = this.maxCooldown;
+
+                const bulletX = this.x + this.width / 2 - 4 + this.direction.x * 20;
+                const bulletY = this.y + this.height / 2 - 4 + this.direction.y * 20;
+                game.bullets.push(new Bullet(bulletX, bulletY, this.direction, this.isPlayer));
+            }
+
+            update() {
+                if (this.cooldown > 0) this.cooldown--;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x + this.width / 2, this.y + this.height / 2);
+                ctx.rotate(this.direction.angle);
+
+                // 坦克身体
+                ctx.fillStyle = this.color;
+                ctx.fillRect(-18, -18, 36, 36);
+
+                // 坦克履带
+                ctx.fillStyle = '#000';
+                ctx.fillRect(-18, -18, 8, 36);
+                ctx.fillRect(10, -18, 8, 36);
+
+                // 坦克炮塔
+                ctx.fillStyle = this.isPlayer ? '#86efac' : '#fca5a5';
+                ctx.fillRect(-10, -10, 20, 20);
+
+                // 炮管
+                ctx.fillStyle = '#000';
+                ctx.fillRect(0, -4, 22, 8);
+
+                ctx.restore();
+            }
+        }
+
+        class Bullet {
+            constructor(x, y, direction, isPlayer) {
+                this.x = x;
+                this.y = y;
+                this.width = 8;
+                this.height = 8;
+                this.direction = direction;
+                this.speed = 7;
+                this.isPlayer = isPlayer;
+                this.alive = true;
+            }
+
+            update() {
+                this.x += this.direction.x * this.speed;
+                this.y += this.direction.y * this.speed;
+
+                // 边界检测
+                if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) {
+                    this.alive = false;
+                    return;
+                }
+
+                // 墙体碰撞
+                if (game.map.checkBulletCollision(this)) {
+                    this.alive = false;
+                    return;
+                }
+
+                // 坦克碰撞
+                for (let tank of game.tanks) {
+                    if (tank.alive && tank.isPlayer !== this.isPlayer) {
+                        if (this.x < tank.x + tank.width &&
+                            this.x + this.width > tank.x &&
+                            this.y < tank.y + tank.height &&
+                            this.y + this.height > tank.y) {
+                            this.alive = false;
+                            tank.alive = false;
+
+                            if (this.isPlayer) {
+                                game.score += 100;
+                                game.enemiesKilled++;
+                                game.updateUI();
+                            }
+
+                            game.createExplosion(tank.x + tank.width/2, tank.y + tank.height/2);
+                            return;
+                        }
+                    }
+                }
+            }
+
+            draw() {
+                ctx.fillStyle = this.isPlayer ? '#facc15' : '#ef4444';
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+            }
+        }
+
+        class Explosion {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 5;
+                this.maxRadius = 30;
+                this.alive = true;
+            }
+
+            update() {
+                this.radius += 2;
+                if (this.radius >= this.maxRadius) this.alive = false;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(239, 68, 68, ${1 - this.radius / this.maxRadius})`;
+                ctx.fill();
+            }
+        }
+
+        class GameMap {
+            constructor(layout) {
+                this.layout = layout;
+                this.baseDestroyed = false;
+            }
+
+            checkWallCollision(rect) {
+                for (let row = 0; row < ROWS; row++) {
+                    for (let col = 0; col < COLS; col++) {
+                        const tile = this.layout[row][col];
+                        if (tile === 1 || tile === 2 || tile === 3) {
+                            const tileRect = {
+                                x: col * TILE_SIZE,
+                                y: row * TILE_SIZE,
+                                width: TILE_SIZE,
+                                height: TILE_SIZE
+                            };
+                            if (rect.x < tileRect.x + tileRect.width &&
+                                rect.x + rect.width > tileRect.x &&
+                                rect.y < tileRect.y + tileRect.height &&
+                                rect.y + rect.height > tileRect.y) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+
+            checkBulletCollision(bullet) {
+                for (let row = 0; row < ROWS; row++) {
+                    for (let col = 0; col < COLS; col++) {
+                        const tile = this.layout[row][col];
+                        if (tile === 1 || tile === 2 || tile === 3) {
+                            const tileRect = {
+                                x: col * TILE_SIZE,
+                                y: row * TILE_SIZE,
+                                width: TILE_SIZE,
+                                height: TILE_SIZE
+                            };
+                            if (bullet.x < tileRect.x + tileRect.width &&
+                                bullet.x + bullet.width > tileRect.x &&
+                                bullet.y < tileRect.y + tileRect.height &&
+                                bullet.y + bullet.height > tileRect.y) {
+
+                                if (tile === 1) {
+                                    // 砖墙可破坏
+                                    this.layout[row][col] = 0;
+                                } else if (tile === 3) {
+                                    // 基地被毁
+                                    this.layout[row][col] = 0;
+                                    this.baseDestroyed = true;
+                                    game.gameOver();
+                                }
+                                return true;
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+
+            draw() {
+                for (let row = 0; row < ROWS; row++) {
+                    for (let col = 0; col < COLS; col++) {
+                        const tile = this.layout[row][col];
+                        const x = col * TILE_SIZE;
+                        const y = row * TILE_SIZE;
+
+                        if (tile === 1) {
+                            // 砖墙
+                            ctx.fillStyle = '#92400e';
+                            ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+                            ctx.strokeStyle = '#451a03';
+                            ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+                            ctx.beginPath();
+                            ctx.moveTo(x, y + TILE_SIZE/2);
+                            ctx.lineTo(x + TILE_SIZE, y + TILE_SIZE/2);
+                            ctx.moveTo(x + TILE_SIZE/2, y);
+                            ctx.lineTo(x + TILE_SIZE/2, y + TILE_SIZE/2);
+                            ctx.stroke();
+                        } else if (tile === 2) {
+                            // 钢墙
+                            ctx.fillStyle = '#64748b';
+                            ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+                            ctx.strokeStyle = '#334155';
+                            ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+                            ctx.fillStyle = '#94a3b8';
+                            ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
+                        } else if (tile === 3) {
+                            // 基地
+                            ctx.fillStyle = '#dc2626';
+                            ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+                            ctx.strokeStyle = '#991b1b';
+                            ctx.lineWidth = 3;
+                            ctx.strokeRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
+                            ctx.lineWidth = 1;
+                            ctx.fillStyle = '#fca5a5';
+                            ctx.font = '16px Arial';
+                            ctx.textAlign = 'center';
+                            ctx.fillText('★', x + TILE_SIZE/2, y + TILE_SIZE/2 + 6);
+                        }
+                    }
+                }
+            }
+        }
+
+        class Game {
+            constructor() {
+                this.restart();
+                this.loop();
+            }
+
+            restart() {
+                this.score = 0;
+                this.lives = 3;
+                this.level = 1;
+                this.enemiesKilled = 0;
+                this.totalEnemies = 12;
+                this.enemiesSpawned = 0;
+                this.paused = false;
+                this.gameOverFlag = false;
+                this.enemySpawnTimer = 0;
+
+                // 复制地图
+                const mapLayout = JSON.parse(JSON.stringify(MAPS[0]));
+                this.map = new GameMap(mapLayout);
+
+                this.tanks = [];
+                this.bullets = [];
+                this.explosions = [];
+
+                // 玩家坦克
+                this.player = new Tank(360, 520, true, '#4ade80');
+                this.tanks.push(this.player);
+
+                document.getElementById('gameOver').style.display = 'none';
+                this.updateUI();
+            }
+
+            spawnEnemy() {
+                if (this.enemiesSpawned >= this.totalEnemies) return;
+
+                const spawnPoints = [
+                    { x: 40, y: 40 },
+                    { x: 360, y: 40 },
+                    { x: 720, y: 40 }
+                ];
+                const point = spawnPoints[Math.floor(Math.random() * spawnPoints.length)];
+
+                const enemy = new Tank(point.x, point.y, false, '#ef4444');
+                this.tanks.push(enemy);
+                this.enemiesSpawned++;
+            }
+
+            update() {
+                if (this.paused || this.gameOverFlag) return;
+
+                // 生成敌人
+                this.enemySpawnTimer++;
+                if (this.enemySpawnTimer >= 120 && this.enemiesAlive() < 4) {
+                    this.spawnEnemy();
+                    this.enemySpawnTimer = 0;
+                }
+
+                // 玩家控制
+                if (keys.w || keys.arrowup) this.player.move(DIRECTIONS.UP);
+                if (keys.s || keys.arrowdown) this.player.move(DIRECTIONS.DOWN);
+                if (keys.a || keys.arrowleft) this.player.move(DIRECTIONS.LEFT);
+                if (keys.d || keys.arrowright) this.player.move(DIRECTIONS.RIGHT);
+                if (keys.j || keys.shoot) this.player.shoot();
+
+                // 更新坦克
+                for (let tank of this.tanks) {
+                    tank.update();
+
+                    // AI 敌人
+                    if (!tank.isPlayer && tank.alive) {
+                        if (tank.moveCooldown <= 0) {
+                            const dirs = [DIRECTIONS.UP, DIRECTIONS.DOWN, DIRECTIONS.LEFT, DIRECTIONS.RIGHT];
+                            tank.direction = dirs[Math.floor(Math.random() * dirs.length)];
+                            tank.moveCooldown = 30 + Math.random() * 60;
+                        }
+                        tank.moveCooldown--;
+                        tank.move(tank.direction);
+
+                        if (Math.random() < 0.03) tank.shoot();
+                    }
+                }
+
+                // 更新子弹
+                for (let bullet of this.bullets) {
+                    bullet.update();
+                }
+                this.bullets = this.bullets.filter(b => b.alive);
+
+                // 更新爆炸效果
+                for (let exp of this.explosions) {
+                    exp.update();
+                }
+                this.explosions = this.explosions.filter(e => e.alive);
+
+                // 移除死亡坦克
+                const playerDied = this.player && !this.player.alive;
+                this.tanks = this.tanks.filter(t => t.alive);
+
+                if (playerDied) {
+                    this.lives--;
+                    this.createExplosion(this.player.x + 18, this.player.y + 18);
+
+                    if (this.lives <= 0) {
+                        this.gameOver();
+                    } else {
+                        this.player = new Tank(360, 520, true, '#4ade80');
+                        this.tanks.push(this.player);
+                    }
+                    this.updateUI();
+                }
+
+                // 检查胜利
+                if (this.enemiesKilled >= this.totalEnemies && this.enemiesAlive() === 0) {
+                    this.level++;
+                    this.totalEnemies += 4;
+                    this.enemiesSpawned = 0;
+                    this.enemiesKilled = 0;
+                    this.updateUI();
+                }
+
+                this.updateUI();
+            }
+
+            enemiesAlive() {
+                return this.tanks.filter(t => !t.isPlayer && t.alive).length;
+            }
+
+            draw() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                this.map.draw();
+
+                for (let tank of this.tanks) {
+                    tank.draw();
+                }
+
+                for (let bullet of this.bullets) {
+                    bullet.draw();
+                }
+
+                for (let exp of this.explosions) {
+                    exp.draw();
+                }
+            }
+
+            loop() {
+                this.update();
+                this.draw();
+                requestAnimationFrame(() => this.loop());
+            }
+
+            createExplosion(x, y) {
+                this.explosions.push(new Explosion(x, y));
+            }
+
+            updateUI() {
+                document.getElementById('score').textContent = this.score;
+                document.getElementById('lives').textContent = this.lives;
+                document.getElementById('level').textContent = this.level;
+                document.getElementById('enemies').textContent =
+                    `${this.enemiesAlive()} / ${this.totalEnemies - this.enemiesKilled}`;
+            }
+
+            togglePause() {
+                this.paused = !this.paused;
+            }
+
+            gameOver() {
+                this.gameOverFlag = true;
+                document.getElementById('finalScore').textContent = this.score;
+                document.getElementById('gameOver').style.display = 'block';
+            }
+        }
+
+        const game = new Game();
+    </script>
+</body>
+</html>
